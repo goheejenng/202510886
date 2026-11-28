@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>산업연관표(I-O) 경제적 파급효과 분석 시뮬레이터</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>산업연관표(Input-Output) 분석 웹앱</h1>
+    <p>Pyodide 기반 클라이언트 사이드 산업연관분석 및 경제적 파급효과 시뮬레이터</p>
+  </header>
+
+  <main class="container">
+    <!-- 1. 데이터 로드 섹션 -->
+    <section class="card">
+      <h2>1. 투입산출표(Excel) 불러오기</h2>
+      <div class="control-row">
+        <button id="btn-load-default" class="btn primary">기본 내장 데이터(data/io-2023.xlsx) 불러오기</button>
+        <span class="divider">또는</span>
+        <input type="file" id="file-upload" accept=".xlsx, .xls" />
+      </div>
+      <div id="status-bar" class="status">상태: Python(Pyodide) 환경 초기화 중...</div>
+    </section>
+
+    <!-- 2. 시트(분류 기준) 및 산업 검색 섹션 -->
+    <section class="card" id="section-select" style="display: none;">
+      <h2>2. 분류 기준(시트) 선택 및 산업 검색</h2>
+      <div class="grid-2">
+        <div>
+          <label for="sheet-select"><strong>분류 기준 (엑셀 시트 선택):</strong></label>
+          <select id="sheet-select"></select>
+          <p class="hint">※ 대분류, 중분류, 소분류, 기본부문 등 시트별 전환 가능</p>
+        </div>
+        <div>
+          <label for="sector-search"><strong>산업 부문 검색:</strong></label>
+          <input type="text" id="sector-search" placeholder="예: 반도체, 자동차, 음식점, 전력..." />
+          <p class="hint">※ 키워드 입력 시 아래 산업 목록이 실시간 필터링됩니다.</p>
+        </div>
+      </div>
+
+      <div class="unit-box">
+        <strong>[자료 및 단위 안내]</strong>
+        <ul>
+          <li><strong>금액 단위:</strong> 백만 원 (생산자 가격 기준 투입산출표)</li>
+          <li><strong>계수 단위:</strong> 무차원 지수 (투입계수 $A_{ij}$, 생산유발계수 $(I-A)^{-1}$ 각 원소는 최종수요 1단위당 유발액)</li>
+        </ul>
+      </div>
+
+      <div class="table-wrapper">
+        <table id="sector-table">
+          <thead>
+            <tr>
+              <th>코드</th>
+              <th>산업 부문명</th>
+              <th>총투입(총산출)액 (백만 원)</th>
+              <th>최종수요 충격 입력 (백만 원)</th>
+            </tr>
+          </thead>
+          <tbody id="sector-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3. 파급효과 분석 실행 및 결과 섹션 -->
+    <section class="card" id="section-result" style="display: none;">
+      <h2>3. 산업연관분석(생산·부가가치 유발효과) 결과</h2>
+      <div class="control-row">
+        <button id="btn-analyze" class="btn success">선택한 충격량으로 파급효과 분석 실행</button>
+        <button id="btn-reset-shock" class="btn secondary">충격 입력값 초기화</button>
+      </div>
+
+      <div id="summary-cards" class="summary-grid"></div>
+
+      <h3>부문별 상세 파급효과 내역</h3>
+      <div class="table-wrapper">
+        <table id="result-table">
+          <thead>
+            <tr>
+              <th>코드</th>
+              <th>산업 부문명</th>
+              <th>최종수요 충격 (백만 원)</th>
+              <th>생산유발액 (백만 원)</th>
+              <th>부가가치유발액 (백만 원)</th>
+              <th>전방연쇄효과(감응도계수)</th>
+              <th>후방연쇄효과(영향력계수)</th>
+            </tr>
+          </thead>
+          <tbody id="result-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
