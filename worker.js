@@ -5,7 +5,10 @@ let pyodide = null;
 async function initPyodide() {
   try {
     pyodide = await loadPyodide();
-    await pyodide.loadPackage(['numpy', 'pandas', 'openpyxl']);
+    // Pyodide 기본 패키지와 micropip 로드
+    await pyodide.loadPackage(['numpy', 'pandas', 'micropip']);
+    const micropip = pyodide.pyimport('micropip');
+    await micropip.install('openpyxl');
 
     const response = await fetch('./model.py?v=' + Date.now());
     if (!response.ok) {
