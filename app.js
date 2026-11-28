@@ -1,12 +1,21 @@
-const worker = new Worker('worker.js');
+const worker = new Worker('worker.js?v=' + Date.now());
 
 let currentSectors = [];
 let shockValues = {}; // { index: number }
+let barChartInstance = null;
+let scatterChartInstance = null;
 
 const statusBar = document.getElementById('status-bar');
 const sheetSelect = document.getElementById('sheet-select');
 const sectorSearch = document.getElementById('sector-search');
 const sectorTbody = document.getElementById('sector-tbody');
+const btnLoadDefault = document.getElementById('btn-load-default');
+const fileUpload = document.getElementById('file-upload');
+
+// 파이썬 준비 전까지 버튼 비활성화
+btnLoadDefault.disabled = true;
+fileUpload.disabled = true;
+btnLoadDefault.style.opacity = '0.5';
 
 // Worker 메시지 수신 처리
 worker.onmessage = (event) => {
@@ -21,6 +30,9 @@ worker.onmessage = (event) => {
   if (type === 'READY') {
     statusBar.textContent = '상태: Python(Pyodide) 및 NumPy/Pandas 준비 완료. 엑셀 자료를 불러오세요.';
     statusBar.style.color = '#047857';
+    btnLoadDefault.disabled = false;
+    fileUpload.disabled = false;
+    btnLoadDefault.style.opacity = '1';
   }
 
   if (type === 'SHEETS_LOADED') {
@@ -32,7 +44,6 @@ worker.onmessage = (event) => {
       sheetSelect.appendChild(opt);
     });
     statusBar.textContent = `상태: 엑셀 파일 로드 완료 (총 ${payload.sheets.length}개 시트 감지)`;
-    // 첫 번째 시트 자동 파싱 요청
     if (payload.sheets.length > 0) {
       worker.postMessage({ type: 'PARSE_SHEET', payload: { sheetName: payload.sheets[0] } });
     }
@@ -43,18 +54,20 @@ worker.onmessage = (event) => {
     shockValues = {};
     document.getElementById('section-select').style.display = 'block';
     document.getElementById('section-result').style.display = 'block';
+    document.getElementById('chart-section').style.display = 'none';
     renderSectorTable();
     statusBar.textContent = `상태: [${payload.sheetName}] 시트 분석 준비 완료 (${currentSectors.length}개 산업 부문)`;
   }
 
   if (type === 'ANALYSIS_DONE') {
     renderAnalysisResult(payload);
-    statusBar.textContent = '상태: 산업연관분석(레온티에프 역행렬 및 파급효과) 계산 완료';
+    renderCharts(payload.details);
+    statusBar.textContent = '상태: 산업연관분석(레온티에프 역행렬 및 파급효과) 및 시각화 완료';
   }
 };
 
 // 기본 내장 엑셀 로드 버튼
-document.getElementById('btn-load-default').addEventListener('click', async () => {
+btnLoadDefault.addEventListener('click', async () => {
   statusBar.textContent = '상태: data/io-2023.xlsx 파일을 불러오는 중...';
   try {
     const res = await fetch('data/io-2023.xlsx');
@@ -67,7 +80,7 @@ document.getElementById('btn-load-default').addEventListener('click', async () =
 });
 
 // 사용자 직접 엑셀 업로드
-document.getElementById('file-upload').addEventListener('change', async (e) => {
+fileUpload.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   statusBar.textContent = `상태: [${file.name}] 읽는 중...`;
@@ -113,7 +126,6 @@ function renderSectorTable() {
     sectorTbody.appendChild(tr);
   });
 
-  // 입력값 상태 저장
   document.querySelectorAll('.shock-input').forEach((input) => {
     input.addEventListener('input', (e) => {
       const idx = Number(e.target.dataset.idx);
@@ -187,5 +199,86 @@ function renderAnalysisResult(data) {
       <td>${Number(row.backward_linkage).toFixed(3)}</td>
     `;
     resultTbody.appendChild(tr);
+  });
+}
+
+// Chart.js 시각화 렌더링 함수
+function renderCharts(details) {
+  document.getElementById('chart-section').style.display = 'grid';
+
+  // 1. 생산유발액 상위 10개 산업 막대그래프
+  const sortedByOutput = [...details]
+    .sort((a, b) => b.output_effect - a.output_effect)
+    .slice(0, 10);
+
+  const barCtx = document.getElementById('bar-chart').getContext('2d');
+  if (barChartInstance) barChartInstance.destroy();
+
+  barChartInstance = new Chart(barCtx, {
+    type: 'bar',
+    data: {
+      labels: sortedByOutput.map((d) => d.name),
+      datasets: [
+        {
+          label: '생산유발액 (백만 원)',
+          data: sortedByOutput.map((d) => d.output_effect),
+          backgroundColor: 'rgba(29, 78, 216, 0.75)',
+          borderRadius: 4,
+        },
+        {
+          label: '부가가치유발액 (백만 원)',
+          data: sortedByOutput.map((d) => d.va_effect),
+          backgroundColor: 'rgba(4, 120, 87, 0.75)',
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: { legend: { position: 'bottom' } },
+    },
+  });
+
+  // 2. 전·후방연쇄효과 산점도
+  const scatterData = details.map((d) => ({
+    x: d.backward_linkage,
+    y: d.forward_linkage,
+    label: d.name,
+  }));
+
+  const scatterCtx = document.getElementById('scatter-chart').getContext('2d');
+  if (scatterChartInstance) scatterChartInstance.destroy();
+
+  scatterChartInstance = new Chart(scatterCtx, {
+    type: 'scatter',
+    data: {
+      datasets: [
+        {
+          label: '산업 부문 (X: 영향력계수, Y: 감응도계수)',
+          data: scatterData,
+          backgroundColor: 'rgba(220, 38, 38, 0.7)',
+          pointRadius: 5,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'bottom' },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const pt = ctx.raw;
+              return `${pt.label}: 영향력(후방)=${pt.x.toFixed(2)}, 감응도(전방)=${pt.y.toFixed(2)}`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { title: { display: true, text: '후방연쇄효과 (영향력계수)' } },
+        y: { title: { display: true, text: '전방연쇄효과 (감응도계수)' } },
+      },
+    },
   });
 }
