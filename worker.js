@@ -7,8 +7,10 @@ async function initPyodide() {
     pyodide = await loadPyodide();
     await pyodide.loadPackage(['numpy', 'pandas', 'openpyxl']);
 
-    // model.py 로드 및 실행
-    const response = await fetch('model.py');
+    const response = await fetch('./model.py?v=' + Date.now());
+    if (!response.ok) {
+      throw new Error('model.py 파일을 불러올 수 없습니다 (HTTP ' + response.status + ')');
+    }
     const pythonCode = await response.text();
     await pyodide.runPythonAsync(pythonCode);
 
