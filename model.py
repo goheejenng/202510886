@@ -149,11 +149,13 @@ def run_io_analysis(filepath, sheet_name, shock_json):
             "output_effect": float(output_effect[i]),
             "va_effect": float(va_effect[i]),
             "forward_linkage": float(forward_linkage[i]),
-            "backward_linkage": float(backward_linkage[i]), })
+            "backward_linkage": float(backward_linkage[i]),
+        })
 
     return json.dumps({
         "total_shock": total_shock,
         "total_output_effect": total_output_effect,
         "total_va_effect": total_va_effect,
         "multiplier": multiplier,
-        "details": detail })
+        "details": details
+    })
