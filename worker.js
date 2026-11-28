@@ -5,7 +5,7 @@ let pyodide = null;
 async function initPyodide() {
   try {
     pyodide = await loadPyodide();
-    // Pyodide 기본 패키지와 micropip 로드
+    // Pyodide 기본 패키지 및 micropip을 통한 openpyxl 설치
     await pyodide.loadPackage(['numpy', 'pandas', 'micropip']);
     const micropip = pyodide.pyimport('micropip');
     await micropip.install('openpyxl');
