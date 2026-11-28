@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>산업연관표(I-O) 경제적 파급효과 분석 시뮬레이터</title>
   <link rel="stylesheet" href="style.css" />
-<title>산업연관표(I-O) 경제적 파급효과 분석 시뮬레이터</title>
-  <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
@@ -76,26 +74,17 @@
 
       <div id="summary-cards" class="summary-grid"></div>
 
+      <div id="chart-section" class="grid-2" style="display: none; margin-bottom: 1.5rem;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem;">
+          <h3 style="margin-top: 0; font-size: 1rem;">생산유발액 상위 10개 산업 (백만 원)</h3>
+          <canvas id="bar-chart" height="240"></canvas>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem;">
+          <h3 style="margin-top: 0; font-size: 1rem;">전·후방연쇄효과 4사분면 분포도</h3>
+          <canvas id="scatter-chart" height="240"></canvas>
+        </div>
+      </div>
+
       <h3>부문별 상세 파급효과 내역</h3>
       <div class="table-wrapper">
         <table id="result-table">
-          <thead>
-            <tr>
-              <th>코드</th>
-              <th>산업 부문명</th>
-              <th>최종수요 충격 (백만 원)</th>
-              <th>생산유발액 (백만 원)</th>
-              <th>부가가치유발액 (백만 원)</th>
-              <th>전방연쇄효과(감응도계수)</th>
-              <th>후방연쇄효과(영향력계수)</th>
-            </tr>
-          </thead>
-          <tbody id="result-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
-
-  <script src="app.js"></script>
-</body>
-</html>
