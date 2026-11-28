@@ -6,6 +6,7 @@
   <title>산업연관표(I-O) 경제적 파급효과 분석 시뮬레이터</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js"></script>
 </head>
 <body>
   <header>
@@ -18,11 +19,11 @@
     <section class="card">
       <h2>1. 투입산출표(Excel) 불러오기</h2>
       <div class="control-row">
-        <button id="btn-load-default" class="btn primary">기본 내장 데이터(data/io-2023.xlsx) 불러오기</button>
+        <button id="btn-load-default" class="btn primary" disabled style="opacity: 0.5;">기본 내장 데이터(data/io-2023.xlsx) 불러오기</button>
         <span class="divider">또는</span>
-        <input type="file" id="file-upload" accept=".xlsx, .xls" />
+        <input type="file" id="file-upload" accept=".xlsx, .xls" disabled />
       </div>
-      <div id="status-bar" class="status">상태: Python(Pyodide) 환경 초기화 중...</div>
+      <div id="status-bar" class="status">상태: Python(Pyodide) 환경 초기화 중... (약 5~10초 소요)</div>
     </section>
 
     <!-- 2. 시트(분류 기준) 및 산업 검색 섹션 -->
@@ -45,7 +46,7 @@
         <strong>[자료 및 단위 안내]</strong>
         <ul>
           <li><strong>금액 단위:</strong> 백만 원 (생산자 가격 기준 투입산출표)</li>
-          <li><strong>계수 단위:</strong> 무차원 지수 (투입계수 $A_{ij}$, 생산유발계수 $(I-A)^{-1}$ 각 원소는 최종수요 1단위당 유발액)</li>
+          <li><strong>계수 단위:</strong> 무차원 지수 (투입계수 A_ij, 생산유발계수 (I-A)^(-1) 각 원소는 최종수요 1단위당 유발액)</li>
         </ul>
       </div>
 
@@ -88,3 +89,237 @@
       <h3>부문별 상세 파급효과 내역</h3>
       <div class="table-wrapper">
         <table id="result-table">
+          <thead>
+            <tr>
+              <th>코드</th>
+              <th>산업 부문명</th>
+              <th>최종수요 충격 (백만 원)</th>
+              <th>생산유발액 (백만 원)</th>
+              <th>부가가치유발액 (백만 원)</th>
+              <th>전방연쇄효과(감응도계수)</th>
+              <th>후방연쇄효과(영향력계수)</th>
+            </tr>
+          </thead>
+          <tbody id="result-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let pyodide = null;
+    let currentSectors = [];
+    let shockValues = {};
+    let barChartInstance = null;
+    let scatterChartInstance = null;
+
+    const statusBar = document.getElementById('status-bar');
+    const sheetSelect = document.getElementById('sheet-select');
+    const sectorSearch = document.getElementById('sector-search');
+    const sectorTbody = document.getElementById('sector-tbody');
+    const btnLoadDefault = document.getElementById('btn-load-default');
+    const fileUpload = document.getElementById('file-upload');
+
+    async function initApp() {
+      try {
+        statusBar.textContent = '상태: Python(Pyodide) 엔진 다운로드 중...';
+        pyodide = await loadPyodide();
+        statusBar.textContent = '상태: NumPy, Pandas, OpenPyXL 패키지 설치 중...';
+        await pyodide.loadPackage(['numpy', 'pandas', 'micropip']);
+        const micropip = pyodide.pyimport('micropip');
+        await micropip.install('openpyxl');
+
+        const res = await fetch('./model.py?v=' + Date.now());
+        if (!res.ok) throw new Error('model.py 로드 실패');
+        const pyCode = await res.text();
+        await pyodide.runPythonAsync(pyCode);
+
+        statusBar.textContent = '상태: 준비 완료! 엑셀 자료를 불러오세요.';
+        statusBar.style.color = '#047857';
+        btnLoadDefault.disabled = false;
+        fileUpload.disabled = false;
+        btnLoadDefault.style.opacity = '1';
+      } catch (err) {
+        statusBar.textContent = '초기화 오류: ' + err.message;
+        statusBar.style.color = '#dc2626';
+      }
+    }
+
+    initApp();
+
+    btnLoadDefault.addEventListener('click', async () => {
+      try {
+        statusBar.textContent = '상태: data/io-2023.xlsx 불러오는 중...';
+        const res = await fetch('./data/io-2023.xlsx?v=' + Date.now());
+        if (!res.ok) throw new Error('data/io-2023.xlsx 파일을 찾을 수 없습니다.');
+        const buf = await res.arrayBuffer();
+        loadExcelBuffer(buf);
+      } catch (err) {
+        statusBar.textContent = '오류: ' + err.message;
+        statusBar.style.color = '#dc2626';
+      }
+    });
+
+    fileUpload.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      loadExcelBuffer(buf);
+    });
+
+    function loadExcelBuffer(buffer) {
+      try {
+        pyodide.FS.writeFile('/tmp/io_data.xlsx', new Uint8Array(buffer));
+        const sheetsData = JSON.parse(pyodide.runPython(`get_excel_sheets('/tmp/io_data.xlsx')`));
+        sheetSelect.innerHTML = '';
+        sheetsData.sheets.forEach((name) => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          sheetSelect.appendChild(opt);
+        });
+        if (sheetsData.sheets.length > 0) {
+          parseSheet(sheetsData.sheets[0]);
+        }
+      } catch (err) {
+        statusBar.textContent = '엑셀 파싱 오류: ' + err.message;
+        statusBar.style.color = '#dc2626';
+      }
+    }
+
+    function parseSheet(sheetName) {
+      try {
+        const parsed = JSON.parse(pyodide.runPython(`parse_io_sheet('/tmp/io_data.xlsx', ${JSON.stringify(sheetName)})`));
+        currentSectors = parsed.sectors;
+        shockValues = {};
+        document.getElementById('section-select').style.display = 'block';
+        document.getElementById('section-result').style.display = 'block';
+        document.getElementById('chart-section').style.display = 'none';
+        renderSectorTable();
+        statusBar.textContent = `상태: [${sheetName}] 시트 로드 완료 (${currentSectors.length}개 산업)`;
+        statusBar.style.color = '#047857';
+      } catch (err) {
+        statusBar.textContent = '시트 분석 오류: ' + err.message;
+        statusBar.style.color = '#dc2626';
+      }
+    }
+
+    sheetSelect.addEventListener('change', (e) => parseSheet(e.target.value));
+    sectorSearch.addEventListener('input', renderSectorTable);
+
+    function renderSectorTable() {
+      const keyword = sectorSearch.value.trim().toLowerCase();
+      sectorTbody.innerHTML = '';
+      currentSectors.forEach((sec, idx) => {
+        if (keyword && !sec.name.toLowerCase().includes(keyword) && !String(sec.code).toLowerCase().includes(keyword)) return;
+        const tr = document.createElement('tr');
+        const savedShock = shockValues[idx] || '';
+        tr.innerHTML = `
+          <td>${sec.code}</td>
+          <td>${sec.name}</td>
+          <td>${Number(sec.total_output).toLocaleString()}</td>
+          <td><input type="number" class="shock-input" data-idx="${idx}" value="${savedShock}" placeholder="0" step="100" /></td>
+        `;
+        sectorTbody.appendChild(tr);
+      });
+
+      document.querySelectorAll('.shock-input').forEach((input) => {
+        input.addEventListener('input', (e) => {
+          const idx = Number(e.target.dataset.idx);
+          const val = parseFloat(e.target.value);
+          if (!isNaN(val) && val !== 0) shockValues[idx] = val;
+          else delete shockValues[idx];
+        });
+      });
+    }
+
+    document.getElementById('btn-analyze').addEventListener('click', () => {
+      try {
+        const shockVector = new Array(currentSectors.length).fill(0);
+        Object.entries(shockValues).forEach(([idx, val]) => { shockVector[Number(idx)] = val; });
+        const result = JSON.parse(pyodide.runPython(
+          `run_io_analysis('/tmp/io_data.xlsx', ${JSON.stringify(sheetSelect.value)}, '${JSON.stringify(shockVector)}')`
+        ));
+        renderAnalysisResult(result);
+        renderCharts(result.details);
+        statusBar.textContent = '상태: 파급효과 분석 및 차트 시각화 완료!';
+        statusBar.style.color = '#047857';
+      } catch (err) {
+        statusBar.textContent = '계산 오류: ' + err.message;
+        statusBar.style.color = '#dc2626';
+      }
+    });
+
+    document.getElementById('btn-reset-shock').addEventListener('click', () => {
+      shockValues = {};
+      renderSectorTable();
+    });
+
+    function renderAnalysisResult(data) {
+      document.getElementById('summary-cards').innerHTML = `
+        <div class="summary-item"><div class="label">총 최종수요 충격액</div><div class="value">${Number(data.total_shock).toLocaleString(undefined, { maximumFractionDigits: 1 })} 백만 원</div></div>
+        <div class="summary-item"><div class="label">총 생산유발액</div><div class="value">${Number(data.total_output_effect).toLocaleString(undefined, { maximumFractionDigits: 1 })} 백만 원</div></div>
+        <div class="summary-item"><div class="label">총 부가가치유발액</div><div class="value">${Number(data.total_va_effect).toLocaleString(undefined, { maximumFractionDigits: 1 })} 백만 원</div></div>
+        <div class="summary-item"><div class="label">평균 생산유발승수</div><div class="value">${Number(data.multiplier).toFixed(3)}</div></div>
+      `;
+      const resultTbody = document.getElementById('result-tbody');
+      resultTbody.innerHTML = '';
+      data.details.forEach((row) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${row.code}</td><td>${row.name}</td>
+          <td>${Number(row.shock).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
+          <td>${Number(row.output_effect).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
+          <td>${Number(row.va_effect).toLocaleString(undefined, { maximumFractionDigits: 1 })}</td>
+          <td>${Number(row.forward_linkage).toFixed(3)}</td>
+          <td>${Number(row.backward_linkage).toFixed(3)}</td>
+        `;
+        resultTbody.appendChild(tr);
+      });
+    }
+
+    function renderCharts(details) {
+      document.getElementById('chart-section').style.display = 'grid';
+      const sorted = [...details].sort((a, b) => b.output_effect - a.output_effect).slice(0, 10);
+      const barCtx = document.getElementById('bar-chart').getContext('2d');
+      if (barChartInstance) barChartInstance.destroy();
+      barChartInstance = new Chart(barCtx, {
+        type: 'bar',
+        data: {
+          labels: sorted.map((d) => d.name),
+          datasets: [
+            { label: '생산유발액 (백만 원)', data: sorted.map((d) => d.output_effect), backgroundColor: 'rgba(29, 78, 216, 0.75)', borderRadius: 4 },
+            { label: '부가가치유발액 (백만 원)', data: sorted.map((d) => d.va_effect), backgroundColor: 'rgba(4, 120, 87, 0.75)', borderRadius: 4 }
+          ]
+        },
+        options: { indexAxis: 'y', responsive: true, plugins: { legend: { position: 'bottom' } } }
+      });
+
+      const scatterCtx = document.getElementById('scatter-chart').getContext('2d');
+      if (scatterChartInstance) scatterChartInstance.destroy();
+      scatterChartInstance = new Chart(scatterCtx, {
+        type: 'scatter',
+        data: {
+          datasets: [{
+            label: '산업 부문 (X: 영향력계수, Y: 감응도계수)',
+            data: details.map((d) => ({ x: d.backward_linkage, y: d.forward_linkage, label: d.name })),
+            backgroundColor: 'rgba(220, 38, 38, 0.7)',
+            pointRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: { callbacks: { label: (ctx) => `${ctx.raw.label}: 영향력=${ctx.raw.x.toFixed(2)}, 감응도=${ctx.raw.y.toFixed(2)}` } }
+          },
+          scales: {
+            x: { title: { display: true, text: '후방연쇄효과 (영향력계수)' } },
+            y: { title: { display: true, text: '전방연쇄효과 (감응도계수)' } }
+          }
+        }
+      });
+    }
+  </script>
+</body>
+</html>
