@@ -69,7 +69,6 @@ def _extract_io_matrices(filepath, sheet_name):
 
     # 명시적 총투입 행이 없으면 우측 끝 총산출 열 또는 열 합계로 대체
     if X is None or np.all(X == 0):
-        # 우측 열 중 합계/총산출 열 탐색
         for c in range(start_col + n, len(raw.columns)):
             col_header = " ".join([str(x) for x in raw.iloc[:start_row, c].tolist()])
             if "총산출" in col_header or "총수요" in col_header or "합계" in col_header:
@@ -78,7 +77,7 @@ def _extract_io_matrices(filepath, sheet_name):
                     X = candidate_x
                     break
         if X is None or np.all(X == 0):
-            X = Z.sum(axis=0) * 1.5  # 최소 폴백
+            X = Z.sum(axis=0) * 1.5
 
     # 명시적 부가가치 행이 없으면 (총투입 - 중간투입계)로 산출
     if V is None or np.all(V == 0):
@@ -126,8 +125,6 @@ def run_io_analysis(filepath, sheet_name, shock_json):
     va_effect = v_ratio * output_effect
 
     # 6. 전방연쇄효과(감응도계수) & 후방연쇄효과(영향력계수)
-    # 감응도계수(FL_i) = (행 합계) / (전체 평균 행 합계)
-    # 영향력계수(BL_j) = (열 합계) / (전체 평균 열 합계)
     row_sums = L.sum(axis=1)
     col_sums = L.sum(axis=0)
     mean_L_sum = L.sum() / n if n > 0 else 1.0
