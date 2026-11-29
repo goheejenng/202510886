@@ -2,8 +2,6 @@ const worker = new Worker('worker.js?v=' + Date.now());
 
 let currentSectors = [];
 let shockValues = {}; // { index: number }
-let barChartInstance = null;
-let scatterChartInstance = null;
 
 const statusBar = document.getElementById('status-bar');
 const sheetSelect = document.getElementById('sheet-select');
@@ -54,15 +52,13 @@ worker.onmessage = (event) => {
     shockValues = {};
     document.getElementById('section-select').style.display = 'block';
     document.getElementById('section-result').style.display = 'block';
-    document.getElementById('chart-section').style.display = 'none';
     renderSectorTable();
     statusBar.textContent = `상태: [${payload.sheetName}] 시트 분석 준비 완료 (${currentSectors.length}개 산업 부문)`;
   }
 
   if (type === 'ANALYSIS_DONE') {
     renderAnalysisResult(payload);
-    renderCharts(payload.details);
-    statusBar.textContent = '상태: 산업연관분석(레온티에프 역행렬 및 파급효과) 및 시각화 완료';
+    statusBar.textContent = '상태: 산업연관분석(레온티에프 역행렬 및 파급효과) 계산 완료';
   }
 };
 
@@ -199,86 +195,5 @@ function renderAnalysisResult(data) {
       <td>${Number(row.backward_linkage).toFixed(3)}</td>
     `;
     resultTbody.appendChild(tr);
-  });
-}
-
-// Chart.js 시각화 렌더링 함수
-function renderCharts(details) {
-  document.getElementById('chart-section').style.display = 'grid';
-
-  // 1. 생산유발액 상위 10개 산업 막대그래프
-  const sortedByOutput = [...details]
-    .sort((a, b) => b.output_effect - a.output_effect)
-    .slice(0, 10);
-
-  const barCtx = document.getElementById('bar-chart').getContext('2d');
-  if (barChartInstance) barChartInstance.destroy();
-
-  barChartInstance = new Chart(barCtx, {
-    type: 'bar',
-    data: {
-      labels: sortedByOutput.map((d) => d.name),
-      datasets: [
-        {
-          label: '생산유발액 (백만 원)',
-          data: sortedByOutput.map((d) => d.output_effect),
-          backgroundColor: 'rgba(29, 78, 216, 0.75)',
-          borderRadius: 4,
-        },
-        {
-          label: '부가가치유발액 (백만 원)',
-          data: sortedByOutput.map((d) => d.va_effect),
-          backgroundColor: 'rgba(4, 120, 87, 0.75)',
-          borderRadius: 4,
-        },
-      ],
-    },
-    options: {
-      indexAxis: 'y',
-      responsive: true,
-      plugins: { legend: { position: 'bottom' } },
-    },
-  });
-
-  // 2. 전·후방연쇄효과 산점도
-  const scatterData = details.map((d) => ({
-    x: d.backward_linkage,
-    y: d.forward_linkage,
-    label: d.name,
-  }));
-
-  const scatterCtx = document.getElementById('scatter-chart').getContext('2d');
-  if (scatterChartInstance) scatterChartInstance.destroy();
-
-  scatterChartInstance = new Chart(scatterCtx, {
-    type: 'scatter',
-    data: {
-      datasets: [
-        {
-          label: '산업 부문 (X: 영향력계수, Y: 감응도계수)',
-          data: scatterData,
-          backgroundColor: 'rgba(220, 38, 38, 0.7)',
-          pointRadius: 5,
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      plugins: {
-        legend: { position: 'bottom' },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => {
-              const pt = ctx.raw;
-              return `${pt.label}: 영향력(후방)=${pt.x.toFixed(2)}, 감응도(전방)=${pt.y.toFixed(2)}`;
-            },
-          },
-        },
-      },
-      scales: {
-        x: { title: { display: true, text: '후방연쇄효과 (영향력계수)' } },
-        y: { title: { display: true, text: '전방연쇄효과 (감응도계수)' } },
-      },
-    },
   });
 }
